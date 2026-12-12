@@ -17,7 +17,7 @@ TOKEN = os.getenv("DISCORD_TOKEN", "PUT_TOKEN_HERE")           # set as env var 
 GUILD_ID = int(os.getenv("GUILD_ID", "123456789012345678"))    # your server ID
 
 GUILD = discord.Object(id=GUILD_ID)
-UK_TZ = ZoneInfo("Europe/London")                      # needs: pip install tzdata (Windows)
+SERBIA_TZ = ZoneInfo("Europe/Belgrade")                      # needs: pip install tzdata (Windows)
 UTC = timezone.utc
 
 GRACE = timedelta(minutes=15)    # how long after start the message keeps updating
@@ -35,7 +35,7 @@ BONUS_COLOR = 0xF1C40F
 PAGE_SIZE = 10
 
 TIME_HELP = (
-    "❌ Invalid time. Use `YYYY-MM-DD HH:MM` (24h, UK time), e.g. `2026-11-25 19:40`.\n"
+    "❌ Invalid time. Use `YYYY-MM-DD HH:MM` (24h, Serbia time), e.g. `2026-11-25 19:40`.\n"
     "For `send_time` and `close_time` you can also write just `HH:MM` (e.g. `19:10`) "
     "and it will use the start date."
 )
@@ -100,30 +100,30 @@ def from_iso(text: str) -> datetime:
     return datetime.fromisoformat(text).astimezone(UTC)
 
 
-def uk_str(dt: datetime) -> str:
-    return dt.astimezone(UK_TZ).strftime("%a %d %b, %H:%M %Z")
+def local_str(dt: datetime) -> str:
+    return dt.astimezone(SERBIA_TZ).strftime("%a %d %b, %H:%M %Z")
 
 
 TIME_ONLY = re.compile(r"^\d{1,2}:\d{2}$")
 
 
-def parse_uk(text: str, ref: datetime | None = None) -> datetime:
-    """Parse 'YYYY-MM-DD HH:MM' or 'HH:MM' as UK time, return aware UTC datetime."""
+def parse_local(text: str, ref: datetime | None = None) -> datetime:
+    """Parse 'YYYY-MM-DD HH:MM' or 'HH:MM' as Serbia time, return aware UTC datetime."""
     text = text.strip()
     if TIME_ONLY.match(text):
         h, m = map(int, text.split(":"))
         if h > 23 or m > 59:
             raise ValueError("bad time")
-        base = (ref or now_utc()).astimezone(UK_TZ)
+        base = (ref or now_utc()).astimezone(SERBIA_TZ)
         return base.replace(hour=h, minute=m, second=0, microsecond=0).astimezone(UTC)
-    return datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=UK_TZ).astimezone(UTC)
+    return datetime.strptime(text, "%Y-%m-%d %H:%M").replace(tzinfo=SERBIA_TZ).astimezone(UTC)
 
 
 def add_interval(dt: datetime, hours: int) -> datetime:
-    """Daily (24h multiples) keeps the same UK clock time across GMT/BST changes.
+    """Daily (24h multiples) keeps the same local clock time across CET/CEST changes.
     Other intervals (1h, 6h...) are exact elapsed hours."""
     if hours % 24 == 0:
-        local = dt.astimezone(UK_TZ)
+        local = dt.astimezone(SERBIA_TZ)
         return (local + timedelta(hours=hours)).astimezone(UTC)
     return dt + timedelta(hours=hours)
 
@@ -227,7 +227,7 @@ def build_embed(s, vc_members=None) -> discord.Embed:
 
     if is_open:
         desc += (
-            f"🕒 **Starts:** {uk_str(start)} (<t:{int(start.timestamp())}:R>)\n"
+            f"🕒 **Starts:** {local_str(start)} (<t:{int(start.timestamp())}:R>)\n"
             f"🔒 **Registration closes:** <t:{int(close_at(s, start).timestamp())}:R>"
         )
     else:
@@ -298,15 +298,15 @@ class EventView(discord.ui.View):
 # ================= COMMANDS =================
 @bot.tree.command(
     name="event_create",
-    description="Create a one-time or repeating event (all times are UK time)",
+    description="Create a one-time or repeating event (all times are Serbia time)",
     guild=GUILD,
 )
 @app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(
     name="Event name (e.g. Informal Event)",
-    start_time="When the event starts: YYYY-MM-DD HH:MM (UK, 24h) or just HH:MM",
-    send_time="When to post the message: YYYY-MM-DD HH:MM or HH:MM (UK)",
-    close_time="When registration closes (can be after start): YYYY-MM-DD HH:MM or HH:MM (UK)",
+    start_time="When the event starts: YYYY-MM-DD HH:MM (Serbia, 24h) or just HH:MM",
+    send_time="When to post the message: YYYY-MM-DD HH:MM or HH:MM (Serbia)",
+    close_time="When registration closes (can be after start): YYYY-MM-DD HH:MM or HH:MM (Serbia)",
     limit="Main roster size (extra people go to Subs)",
     channel="Channel to post the event in",
     voice_channel="Voice channel to check attendance in",
@@ -333,13 +333,13 @@ async def event_create(
 
     # ---- parse times ----
     try:
-        start = parse_uk(start_time)
+        start = parse_local(start_time)
         # "HH:MM" for a one-time event that already passed today -> tomorrow
         if TIME_ONLY.match(start_time.strip()) and start <= now and not rep:
             start = add_interval(start, 24)
 
-        send_dt = parse_uk(send_time, ref=start)
-        close_dt = parse_uk(close_time, ref=start)
+        send_dt = parse_local(send_time, ref=start)
+        close_dt = parse_local(close_time, ref=start)
         # "HH:MM" send time that lands after the start belongs to the previous day
         if TIME_ONLY.match(send_time.strip()) and send_dt > start:
             send_dt = add_interval(send_dt, -24)
@@ -356,7 +356,7 @@ async def event_create(
         return await interaction.followup.send(
             "❌ **send_time** must be before **start_time** and before **close_time**.\n"
             f"I read your times as:\n"
-            f"• send: {uk_str(send_dt)}\n• close: {uk_str(close_dt)}\n• start: {uk_str(start)}",
+            f"• send: {local_str(send_dt)}\n• close: {local_str(close_dt)}\n• start: {local_str(start)}",
             ephemeral=True,
         )
     if not rep and start <= now:
@@ -416,9 +416,9 @@ async def event_create(
     await interaction.followup.send(
         f"✅ **Event #{sid} scheduled** — {name}\n"
         f"• Repeats: **{repeat_text}**\n"
-        f"• Next start: **{uk_str(st)}**\n"
-        f"• Message posts: **{uk_str(post_at(s, st))}** in {channel.mention}\n"
-        f"• Registration closes: **{uk_str(close_at(s, st))}**\n"
+        f"• Next start: **{local_str(st)}**\n"
+        f"• Message posts: **{local_str(post_at(s, st))}** in {channel.mention}\n"
+        f"• Registration closes: **{local_str(close_at(s, st))}**\n"
         f"• Voice channel: {voice_channel.mention}"
         f"{note}",
         ephemeral=True,
@@ -436,7 +436,7 @@ async def event_list(interaction: discord.Interaction):
         rep = "once" if not s["repeat_hours"] else f"every {s['repeat_hours']}h"
         lines.append(
             f"**#{s['id']} — {s['name']}** ({rep})\n"
-            f"Next start: {uk_str(s_start(s))} • State: `{s['state']}`\n"
+            f"Next start: {local_str(s_start(s))} • State: `{s['state']}`\n"
             f"<#{s['channel_id']}> • 🔊 <#{s['vc_id']}> • Limit: {s['limit']}"
         )
     embed = discord.Embed(title="📅 Scheduled events", description="\n\n".join(lines), color=0x3498DB)
@@ -589,7 +589,7 @@ async def before_watcher():
 #
 # The bot reads them, adds them to each player's bonus and stores every
 # entry (so it can be edited / deleted / reset by admins later).
-# Weekly view = Monday 00:00 -> Sunday 23:59 (UK time).
+# Weekly view = Monday 00:00 -> Sunday 23:59 (Serbia time).
 
 AMOUNT_LEAD = re.compile(r"^([+-]?\d[\d,]*(?:\.\d+)?)\s*(.*)$")      # 500k | 10 gold | +5
 AMOUNT_TRAIL = re.compile(r"^(.*?\D)\s*[x×]?\s*(\d[\d,]*(?:\.\d+)?)$")  # gold 10 | $5
@@ -606,24 +606,24 @@ async def deny(interaction: discord.Interaction):
     )
 
 
-def uk_date(dt: datetime) -> str:
-    return dt.astimezone(UK_TZ).strftime("%d %b %Y")
+def local_date(dt: datetime) -> str:
+    return dt.astimezone(SERBIA_TZ).strftime("%d %b %Y")
 
 
-def uk_time(dt: datetime) -> str:
-    return dt.astimezone(UK_TZ).strftime("%H:%M")
+def local_time(dt: datetime) -> str:
+    return dt.astimezone(SERBIA_TZ).strftime("%H:%M")
 
 
 def week_bounds(dt: datetime | None = None) -> tuple[datetime, datetime]:
-    """Monday 00:00 -> next Monday 00:00 (UK time), returned in UTC."""
-    local = (dt or now_utc()).astimezone(UK_TZ)
+    """Monday 00:00 -> next Monday 00:00 (Serbia time), returned in UTC."""
+    local = (dt or now_utc()).astimezone(SERBIA_TZ)
     monday = (local - timedelta(days=local.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
     return monday.astimezone(UTC), (monday + timedelta(days=7)).astimezone(UTC)
 
 
 def week_label() -> str:
     start, end = week_bounds()
-    return f"{start.astimezone(UK_TZ):%d %b} – {(end.astimezone(UK_TZ) - timedelta(days=1)):%d %b}"
+    return f"{start.astimezone(SERBIA_TZ):%d %b} – {(end.astimezone(SERBIA_TZ) - timedelta(days=1)):%d %b}"
 
 
 def parse_amount(text: str) -> tuple[float, str]:
@@ -769,7 +769,7 @@ def build_my_embed(member: discord.Member) -> discord.Embed:
         inline=False,
     )
     embed.set_thumbnail(url=member.display_avatar.url)
-    embed.set_footer(text="🔄 Weekly count resets every Monday 00:00 (UK time)")
+    embed.set_footer(text="🔄 Weekly count resets every Monday 00:00 (Serbia time)")
     return embed
 
 
@@ -782,7 +782,7 @@ def build_panel_embed(guild: discord.Guild | None) -> discord.Embed:
             "*(only you can see it)*\n\n"
             "🔐 **Admin lists** — full player lists *(admins only)*\n\n"
             f"📅 **Current week:** {week_label()}\n"
-            "🔄 Weekly count resets every **Monday 00:00 (UK)**"
+            "🔄 Weekly count resets every **Monday 00:00 (Serbia)**"
         ),
         color=BONUS_COLOR,
     )
@@ -884,7 +884,7 @@ def parse_event_dt(date_s: str | None, time_s: str | None) -> datetime | None:
     if time_s and TIME_ONLY.match(time_s.strip()):
         hh, mm = map(int, time_s.strip().split(":"))
     try:
-        return d.replace(hour=hh, minute=mm, tzinfo=UK_TZ).astimezone(UTC)
+        return d.replace(hour=hh, minute=mm, tzinfo=SERBIA_TZ).astimezone(UTC)
     except ValueError:
         return None
 
@@ -931,7 +931,7 @@ async def ingest_log_message(message: discord.Message, notify: bool = True):
     added = []
     for event, d, t, uid, amount in parse_log(message.content):
         ts = parse_event_dt(d, t) or message.created_at
-        e = add_entry(uid, event, d or uk_date(ts), t or uk_time(ts), amount, ts, message.id, author.id)
+        e = add_entry(uid, event, d or local_date(ts), t or local_time(ts), amount, ts, message.id, author.id)
         added.append(e)
 
     if added or changed:
@@ -1065,7 +1065,7 @@ async def bonus_add(interaction: discord.Interaction, member: discord.Member, am
     if not is_admin(interaction):
         return await deny(interaction)
     ts = now_utc()
-    e = add_entry(member.id, event, uk_date(ts), uk_time(ts), amount, ts, None, interaction.user.id)
+    e = add_entry(member.id, event, local_date(ts), local_time(ts), amount, ts, None, interaction.user.id)
     save_data()
     wk = fmt_totals(totals(entries_for(member.id, "week")))
     await interaction.response.send_message(
